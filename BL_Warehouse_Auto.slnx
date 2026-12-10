@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="BL_Warehouse_Auto.Shared/BL_Warehouse_Auto.Shared.csproj" />
+  <Project Path="BL_Warehouse_Auto/BL_Warehouse_Auto.Client/BL_Warehouse_Auto.Client.csproj" />
+  <Project Path="BL_Warehouse_Auto/BL_Warehouse_Auto/BL_Warehouse_Auto.csproj" />
+</Solution>
