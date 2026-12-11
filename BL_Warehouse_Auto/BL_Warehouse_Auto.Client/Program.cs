@@ -21,5 +21,6 @@ builder.Services.AddScoped<IAddressService, ClientAddressService>();
 builder.Services.AddScoped<IUserService, ClientUserService>();
 builder.Services.AddScoped<ILocationService, ClientLocationService>();
 builder.Services.AddScoped<IProductService, ClientProductService>();
+builder.Services.AddScoped<IStockService, ClientStockService>();
 
 await builder.Build().RunAsync();

@@ -50,6 +50,7 @@ builder.Services.AddScoped<IAuthService, ServerAuthService>();
 builder.Services.AddScoped<IUserService, ServerUserService>();
 builder.Services.AddScoped<ILocationService, ServerLocationService>();
 builder.Services.AddScoped<IProductService, ServerProductService>();
+builder.Services.AddScoped<IStockService, ServerStockService>();
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();

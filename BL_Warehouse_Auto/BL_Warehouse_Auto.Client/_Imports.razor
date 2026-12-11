@@ -9,6 +9,7 @@
 @using BL_Warehouse_Auto.Shared.DTOs.Location
 @using BL_Warehouse_Auto.Shared.DTOs.Users
 @using BL_Warehouse_Auto.Shared.DTOs.Product
+@using BL_Warehouse_Auto.Shared.DTOs.Stock
 @using BL_Warehouse_Auto.Shared.Enums
 @using BL_Warehouse_Auto.Shared.Interfaces
 @using Microsoft.AspNetCore.Authorization
@@ -24,6 +25,7 @@
 @inject IUserService ClientUserService
 @inject ILocationService ClientLocationService
 @inject IProductService ClientProductService
+@inject IStockService ClientStockService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ToastService ToastService

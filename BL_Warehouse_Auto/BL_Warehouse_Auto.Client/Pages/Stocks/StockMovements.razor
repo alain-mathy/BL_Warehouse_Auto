@@ -1,0 +1,128 @@
+﻿@page "/movements"
+@attribute [Authorize]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Stock Ledger - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Stock Movements Ledger</h3>
+        <small class="text-muted">Immutable audit trail of all inventory receipts, transfers, sales, and adjustments</small>
+    </div>
+    <a href="/stocks" class="btn btn-outline-primary">
+        <i class="bi bi-layers me-1"></i> Back to Stock Levels
+    </a>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-body">
+        <div class="row g-3">
+            <div class="col-md-5">
+                <label class="form-label small fw-semibold mb-1">Location</label>
+                <select class="form-select" @bind="_selectedLocationId" @bind:after="LoadMovementsAsync">
+                    <option value="">All Locations</option>
+                    @foreach (var loc in _locations)
+                    {
+                        <option value="@loc.Id">[@loc.Code] @loc.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small fw-semibold mb-1">Movement Type</label>
+                <select class="form-select" @bind="_selectedType" @bind:after="LoadMovementsAsync">
+                    <option value="">All Movement Types</option>
+                    @foreach (var type in Enum.GetValues<MovementType>())
+                    {
+                        <option value="@type">@type</option>
+                    }
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
+
+@if (_isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+    </div>
+}
+else if (!_movements.Any())
+{
+    <div class="alert alert-info">No stock movements recorded yet.</div>
+}
+else
+{
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Date & Time</th>
+                        <th>Type</th>
+                        <th>Product</th>
+                        <th>Source</th>
+                        <th>Destination</th>
+                        <th class="text-end">Quantity</th>
+                        <th>Reference</th>
+                        <th>User</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in _movements)
+                    {
+                        <tr>
+                            <td class="text-muted">@m.CreatedAt.ToLocalTime().ToString("g")</td>
+                            <td><span class="badge @GetBadgeClass(m.Type)">@m.Type</span></td>
+                            <td><strong class="font-monospace">@m.ProductSku</strong> - @m.ProductName</td>
+                            <td>@(m.SourceLocationDisplay ?? "-")</td>
+                            <td>@(m.DestinationLocationDisplay ?? "-")</td>
+                            <td class="text-end fw-bold @(m.IsInbound ? "text-success" : (m.IsOutbound ? "text-danger" : "text-dark"))">
+                                @(m.IsInbound ? $"+{m.Quantity}" : (m.IsOutbound ? $"-{m.Quantity}" : m.Quantity.ToString()))
+                            </td>
+                            <td class="font-monospace">@(string.IsNullOrWhiteSpace(m.ReferenceNumber) ? "-" : m.ReferenceNumber)</td>
+                            <td>@m.UserName</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private List<StockMovementDto> _movements = new();
+    private List<LocationDto> _locations = new();
+    private int? _selectedLocationId;
+    private MovementType? _selectedType;
+    private bool _isLoading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _locations = await ClientLocationService.GetAllLocationsAsync();
+        await LoadMovementsAsync();
+    }
+
+    private async Task LoadMovementsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _movements = await ClientStockService.GetMovementsAsync(_selectedLocationId, null, _selectedType);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private static string GetBadgeClass(MovementType type) => type switch
+    {
+        MovementType.SupplierReceipt => "bg-success",
+        MovementType.StoreTransferIn => "bg-info text-dark",
+        MovementType.StoreTransferOut => "bg-warning text-dark",
+        MovementType.CustomerSale => "bg-primary",
+        MovementType.InventoryAdjustment => "bg-secondary",
+        _ => "bg-dark"
+    };
+}
