@@ -1,0 +1,295 @@
+﻿@page "/usersmanagement"
+
+@attribute [Authorize(Roles = nameof(RoleType.Admin))]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Users Management - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Users Management</h3>
+        <small class="text-muted">Manage system accounts, roles, and site assignments</small>
+    </div>
+    <a href="/register" class="btn btn-primary">
+        <i class="bi bi-person-plus me-1"></i> Register New User
+    </a>
+</div>
+
+@if (_isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-muted mt-2">Loading users...</p>
+    </div>
+}
+else
+{
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Assigned Location</th>
+                        <th>Last Login</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var user in _users)
+                    {
+                        <tr>
+                            <td class="fw-semibold">@user.FullName</td>
+                            <td>@user.Email</td>
+                            <td>
+                                <span class="badge @GetRoleBadgeClass(user.RoleName)">
+                                    @user.RoleName
+                                </span>
+                            </td>
+                            <td>
+                                @if (!string.IsNullOrEmpty(user.AssignedLocationName))
+                                {
+                                    <span class="text-dark"><i class="bi bi-geo-alt text-primary me-1"></i>@user.AssignedLocationName</span>
+                                }
+                                else
+                                {
+                                    <span class="text-muted fst-italic">Global / Unassigned</span>
+                                }
+                            </td>
+                            <td class="small text-muted">
+                                @(user.LastLogin.HasValue ? user.LastLogin.Value.ToLocalTime().ToString("g") : "Never")
+                            </td>
+                            <td class="text-end">
+                            @if (!(user.RoleName == nameof(RoleType.Admin)))
+                                
+                            {
+                                <button type="button" class="btn btn-outline-primary btn-sm me-1" @onclick="() => OpenEditModalAsync(user.Id)">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
+                                        <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325" />
+                                    </svg>
+                                </button>
+                                <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => ConfirmDeleteUser(user)">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16">
+                                        <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z" />
+                                        <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z" />
+                                    </svg>
+                                </button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+}
+
+@* Edit Modal *@
+@if (_editingUser is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title">Edit User - @_editingUser.FirstName @_editingUser.LastName</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseEditModal"></button>
+                </div>
+                <EditForm Model="_editingUser" OnValidSubmit="SaveUserAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">First Name</label>
+                                <InputText class="form-control" @bind-Value="_editingUser.FirstName" />
+                                <ValidationMessage For="@(() => _editingUser.FirstName)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Last Name</label>
+                                <InputText class="form-control" @bind-Value="_editingUser.LastName" />
+                                <ValidationMessage For="@(() => _editingUser.LastName)" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Email</label>
+                            <InputText class="form-control" @bind-Value="_editingUser.Email" />
+                            <ValidationMessage For="@(() => _editingUser.Email)" class="text-danger small" />
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Role</label>
+                                <InputSelect class="form-select" @bind-Value="_editingUser.Role">
+                                    @foreach (var role in Enum.GetValues<RoleType>())
+                                    {
+                                        <option value="@role">@role</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Assigned Location (Warehouse / Store)</label>
+                                <InputSelect class="form-select" @bind-Value="_editingUser.AssignedLocationId">
+                                    <option value="">-- Global / None --</option>
+                                    @foreach (var loc in _locations)
+                                    {
+                                        <option value="@loc.Id">@loc.DisplayName</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        </div>
+
+                        <hr />
+                        <AddressAutocomplete Label="Update Address (Optional)"
+                                             DefaultValue="@FormatExistingAddress(_editingUser)"
+                                             OnAddressSelected="HandleAddressSelected" />
+
+                        <div class="row">
+                            <div class="col-md-9 mb-2">
+                                <label class="form-label small">Street</label>
+                                <InputText class="form-control form-control-sm" @bind-Value="_editingUser.Street" />
+                            </div>
+                            <div class="col-md-3 mb-2">
+                                <label class="form-label small">Number</label>
+                                <InputText class="form-control form-control-sm" @bind-Value="_editingUser.HouseNumber" />
+                            </div>
+                            <div class="col-md-4 mb-2">
+                                <label class="form-label small">Postal Code</label>
+                                <InputText class="form-control form-control-sm" @bind-Value="_editingUser.PostalCode" />
+                            </div>
+                            <div class="col-md-8 mb-2">
+                                <label class="form-label small">City</label>
+                                <InputText class="form-control form-control-sm" @bind-Value="_editingUser.City" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseEditModal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@_isSaving">
+                            @(_isSaving ? "Saving..." : "Save Changes")
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Delete Confirmation Modal *@
+@if (_userToDelete is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Confirm User Deletion</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _userToDelete = null"></button>
+                </div>
+                <div class="modal-body">
+                    <p>Are you sure you want to delete user <strong>@_userToDelete.FullName</strong> (@_userToDelete.Email)?</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => _userToDelete = null">Cancel</button>
+                    <button type="button" class="btn btn-danger" @onclick="DeleteUserAsync">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<UserListDto> _users = new();
+    private List<LocationLookupDto> _locations = new();
+    private UpdateUserDto? _editingUser;
+    private UserListDto? _userToDelete;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+    private async Task LoadDataAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _users = await ClientUserService.GetAllUsersAsync();
+            _locations = await ClientUserService.GetActiveLocationsLookupAsync();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+    private async Task OpenEditModalAsync(int userId)
+    {
+        _editingUser = await ClientUserService.GetUserForEditAsync(userId);
+        if (_editingUser is null)
+        {
+            ToastService.ShowError("User could not be loaded.");
+        }
+    }
+    private void CloseEditModal() => _editingUser = null;
+    private void HandleAddressSelected(ProxyAddressItem address)
+    {
+        if (_editingUser is null) return;
+        _editingUser.Street = address.Street;
+        _editingUser.HouseNumber = address.HouseNumber;
+        _editingUser.PostalCode = address.PostalCode;
+        _editingUser.City = address.City;
+    }
+    private static string FormatExistingAddress(UpdateUserDto user)
+    {
+        var parts = new[] { user.Street, user.HouseNumber, user.PostalCode, user.City }
+        .Where(s => !string.IsNullOrWhiteSpace(s));
+        return string.Join(", ", parts);
+    }
+    private async Task SaveUserAsync()
+    {
+        if (_editingUser is null) return;
+        _isSaving = true;
+        try
+        {
+            var (succeeded, error) = await ClientUserService.UpdateUserAsync(_editingUser);
+            if (succeeded)
+            {
+                ToastService.ShowSuccess("User updated successfully.");
+                _editingUser = null;
+                await LoadDataAsync();
+            }
+            else
+            {
+                ToastService.ShowError(error ?? "Failed to update user.");
+            }
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+    private void ConfirmDeleteUser(UserListDto user) => _userToDelete = user;
+    private async Task DeleteUserAsync()
+    {
+        if (_userToDelete is null) return;
+        var (succeeded, error) = await ClientUserService.DeleteUserAsync(_userToDelete.Id, 0);
+        if (succeeded)
+        {
+            ToastService.ShowSuccess("User deleted successfully.");
+            _userToDelete = null;
+            await LoadDataAsync();
+        }
+        else
+        {
+            ToastService.ShowError(error ?? "Failed to delete user.");
+            _userToDelete = null;
+        }
+    }
+    private static string GetRoleBadgeClass(string roleName) => roleName switch
+    {
+        nameof(RoleType.Admin) => "bg-danger",
+        nameof(RoleType.WarehouseManager) => "bg-primary",
+        nameof(RoleType.StoreManager) => "bg-success",
+        _ => "bg-secondary"
+    };
+}

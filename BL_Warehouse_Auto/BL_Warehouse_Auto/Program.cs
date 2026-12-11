@@ -46,6 +46,7 @@ builder.Services.AddScoped<IAddressService, ClientAddressService>();
 builder.Services.AddScoped<ToastService>();
 builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<IAuthService, ServerAuthService>();
+builder.Services.AddScoped<IUserService, ServerUserService>();
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
