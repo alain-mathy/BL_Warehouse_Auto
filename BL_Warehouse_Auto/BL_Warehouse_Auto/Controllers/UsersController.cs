@@ -37,6 +37,7 @@ namespace BL_Warehouse_Auto.Controllers
         }
 
         [HttpGet("locations-lookup")]
+        [AllowAnonymous]
         public async Task<ActionResult<List<LocationLookupDto>>> GetLocationsLookup()
         {
             var locations = await _userService.GetActiveLocationsLookupAsync();

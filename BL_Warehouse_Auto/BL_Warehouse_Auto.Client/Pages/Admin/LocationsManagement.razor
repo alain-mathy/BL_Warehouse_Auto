@@ -1,0 +1,269 @@
+﻿@page "/locationsmanagement"
+@attribute [Authorize(Roles = nameof(RoleType.Admin))]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Locations Management - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Locations Management</h3>
+        <small class="text-muted">Manage central warehouses and retail stores</small>
+    </div>
+    <button type="button" class="btn btn-primary" @onclick="OpenCreateModal">
+        <i class="bi bi-plus-lg me-1"></i> Add Location
+    </button>
+</div>
+
+@if (_isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-muted mt-2">Loading locations...</p>
+    </div>
+}
+else
+{
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Code</th>
+                        <th>Name</th>
+                        <th>Type</th>
+                        <th>Address</th>
+                        <th>City</th>
+                        <th>Status</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var loc in _locations)
+                    {
+                        <tr class="@(!loc.IsActive ? "table-secondary text-muted" : "")">
+                            <td class="fw-bold font-monospace">@loc.Code</td>
+                            <td class="fw-semibold">@loc.Name</td>
+                            <td>
+                                @if (loc.Type == LocationType.Warehouse)
+                                {
+                                    <span class="badge bg-primary"><i class="bi bi-building me-1"></i>Warehouse</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-info text-dark"><i class="bi bi-shop me-1"></i>Store</span>
+                                }
+                            </td>
+                            <td>@(string.IsNullOrWhiteSpace(loc.Address) ? "-" : loc.Address)</td>
+                            <td>@(string.IsNullOrWhiteSpace(loc.City) ? "-" : loc.City)</td>
+                            <td>
+                                @if (loc.IsActive)
+                                {
+                                    <span class="badge bg-success">Active</span>
+                                }
+                                else
+                                {
+                                    <span class="badge bg-secondary">Inactive</span>
+                                }
+                            </td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-outline-primary btn-sm me-1" title="Edit" @onclick="() => OpenEditModal(loc)">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
+                                        <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325" />
+                                    </svg>
+                                </button>
+                                <button type="button"
+                                        class="btn @(loc.IsActive ? "btn-outline-success" : "btn-outline-danger") btn-sm"
+                                        title="@(loc.IsActive ? "Deactivate" : "Activate")"
+                                        @onclick="() => ToggleStatusAsync(loc)">
+                                    @if (loc.IsActive)
+                                    {                                        
+                                        <svg xmlns="http://w3.org" width="16" height="16" fill="currentColor" class="bi bi-play-circle" viewBox="0 0 16 16" aria-hidden="true">
+                                            <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16" />
+                                            <path d="M6.271 5.055a.5.5 0 0 1 .52.038l3.5 2.5a.5.5 0 0 1 0 .814l-3.5 2.5A.5.5 0 0 1 6 10.5v-5a.5.5 0 0 1 .271-.445" />
+                                        </svg>
+                                    }
+                                    else
+                                    {
+                                        <svg xmlns="http://w3.org" width="16" height="16" fill="currentColor" class="bi bi-pause-circle" viewBox="0 0 16 16" aria-hidden="true">
+                                            <path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14m0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16" />
+                                            <path d="M5 6.25a1.25 1.25 0 1 1 2.5 0v3.5a1.25 1.25 0 1 1-2.5 0zm3.5 0a1.25 1.25 0 1 1 2.5 0v3.5a1.25 1.25 0 1 1-2.5 0z" />
+                                        </svg>
+                                    }
+                                </button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (_formModel is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title">@(_isEditMode ? $"Edit Location - {_formModel.Code}" : "New Location")</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModal"></button>
+                </div>
+                <EditForm Model="_formModel" OnValidSubmit="SaveLocationAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Location Code</label>
+                                <InputText class="form-control text-uppercase font-monospace" @bind-Value="_formModel.Code" placeholder="e.g. ST-NAM" />
+                                <ValidationMessage For="@(() => _formModel.Code)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Location Type</label>
+                                <InputSelect class="form-select" @bind-Value="_formModel.Type">
+                                    @foreach (var type in Enum.GetValues<LocationType>())
+                                    {
+                                        <option value="@type">@type</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                            <div class="col-md-4 mb-3 d-flex align-items-end">
+                                <div class="form-check mb-2">
+                                    <InputCheckbox id="isActiveCheck" class="form-check-input" @bind-Value="_formModel.IsActive" />
+                                    <label class="form-check-label" for="isActiveCheck">Active Location</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Location Name</label>
+                            <InputText class="form-control" @bind-Value="_formModel.Name" placeholder="e.g. Namur City Store" />
+                            <ValidationMessage For="@(() => _formModel.Name)" class="text-danger small" />
+                        </div>
+
+                        <hr />
+                        <AddressAutocomplete Label="Search Location Address (Auto-complete)"
+                                             DefaultValue="@FormatAddress(_formModel)"
+                                             OnAddressSelected="HandleAddressSelected" />
+
+                        <div class="row">
+                            <div class="col-md-8 mb-3">
+                                <label class="form-label">Street & Number</label>
+                                <InputText class="form-control" @bind-Value="_formModel.Address" />
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">City</label>
+                                <InputText class="form-control" @bind-Value="_formModel.City" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@_isSaving">
+                            @(_isSaving ? "Saving..." : (_isEditMode ? "Save Changes" : "Create Location"))
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<LocationDto> _locations = new();
+    private LocationDto? _formModel;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private bool _isEditMode;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadLocationsAsync();
+    }
+
+    private async Task LoadLocationsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _locations = await ClientLocationService.GetAllLocationsAsync();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private void OpenCreateModal()
+    {
+        _isEditMode = false;
+        _formModel = new LocationDto { Type = LocationType.Store, IsActive = true };
+    }
+
+    private void OpenEditModal(LocationDto location)
+    {
+        _isEditMode = true;
+        _formModel = new LocationDto
+        {
+            Id = location.Id,
+            Code = location.Code,
+            Name = location.Name,
+            Type = location.Type,
+            Address = location.Address,
+            City = location.City,
+            IsActive = location.IsActive
+        };
+    }
+
+    private void CloseModal() => _formModel = null;
+
+    private void HandleAddressSelected(ProxyAddressItem selected)
+    {
+        if (_formModel is null) return;
+        _formModel.Address = $"{selected.Street} {selected.HouseNumber}".Trim();
+        _formModel.City = $"{selected.PostalCode} {selected.City}".Trim();
+    }
+
+    private static string FormatAddress(LocationDto loc)
+    {
+        var parts = new[] { loc.Address, loc.City }.Where(s => !string.IsNullOrWhiteSpace(s));
+        return string.Join(", ", parts);
+    }
+    private async Task SaveLocationAsync()
+    {
+        if (_formModel is null) return;
+        _isSaving = true;
+        try
+        {
+            var (succeeded, error) = _isEditMode
+            ? await ClientLocationService.UpdateLocationAsync(_formModel)
+            : await ClientLocationService.CreateLocationAsync(_formModel);
+            if (succeeded)
+            {
+                ToastService.ShowSuccess(_isEditMode ? "Location updated successfully." : "Location created successfully.");
+                _formModel = null;
+                await LoadLocationsAsync();
+            }
+            else
+            {
+                ToastService.ShowError(error ?? "Operation failed.");
+            }
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+    private async Task ToggleStatusAsync(LocationDto location)
+    {
+        var (succeeded, error) = await ClientLocationService.ToggleLocationStatusAsync(location.Id);
+        if (succeeded)
+        {
+            ToastService.ShowSuccess($"Location '{location.Code}' status updated.");
+            await LoadLocationsAsync();
+        }
+        else
+        {
+            ToastService.ShowError(error ?? "Failed to update status.");
+        }
+    }
+}

@@ -1,0 +1,331 @@
+@page "/register"
+
+@attribute [Authorize(Roles = nameof(RoleType.Admin))]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Register - BL Warehouse</PageTitle>
+
+<div class="container mt-4 mb-5">
+    <div class="row justify-content-center">
+        <div class="col-md-7">
+            <div class="card shadow-sm">
+                <div class="card-header bg-primary text-white">
+                    <h4 class="mb-0">Create an Account</h4>
+                </div>
+                <div class="card-body p-4">
+                    @if (!string.IsNullOrEmpty(_errorMessage))
+                    {
+                        <div class="alert alert-danger" role="alert">
+                            @_errorMessage
+                        </div>
+                    }
+
+                    @if (!string.IsNullOrEmpty(_successMessage))
+                    {
+                        <div class="alert alert-success" role="alert">
+                            @_successMessage
+                        </div>
+                    }
+
+                    <EditForm Model="_registerModel" OnValidSubmit="HandleRegisterAsync" FormName="RegisterForm">
+                        <DataAnnotationsValidator />
+
+                        <div class="row">
+                            <!-- First Name and Last Name Fields -->
+                            <div class="col-md-6 mb-3">
+                                <label for="firstName" class="form-label">First Name</label>
+                                <InputText id="firstName" class="form-control" @bind-Value="_registerModel.FirstName" />
+                                <ValidationMessage For="@(() => _registerModel.FirstName)" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label for="lastName" class="form-label">Last Name</label>
+                                <InputText id="lastName" class="form-control" @bind-Value="_registerModel.LastName" />
+                                <ValidationMessage For="@(() => _registerModel.LastName)" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <!-- Email Field -->
+                        <div class="mb-3">
+                            <label for="email" class="form-label">Email address</label>
+                            <InputText id="email" class="form-control" @bind-Value="_registerModel.Email" />
+                            <ValidationMessage For="@(() => _registerModel.Email)" class="text-danger small" />
+                        </div>
+
+                        <!-- Passwords Row -->
+                        <div class="row g-3 mb-2">
+                            <div class="col-md-6">
+                                <label for="password" class="form-label fw-semibold">Password</label>
+                                <div class="input-group">
+                                    <input id="password"
+                                           type="@(_showPassword ? "text" : "password")"
+                                           class="form-control"
+                                           placeholder="••••••••"
+                                           autocomplete="new-password"
+                                           @bind="_registerModel.Password"
+                                           @bind:event="oninput" />
+                                    <button type="button"
+                                            class="btn btn-outline-secondary"
+                                            @onclick="TogglePasswordVisibility"
+                                            title="@(_showPassword ? "Hide password" : "Show password")">
+                                        @(_showPassword ? "🙈" : "👁️")
+                                    </button>
+                                </div>
+                                @if (!string.IsNullOrEmpty(_registerModel.Password))
+                                {
+                                    var force = CalculateStrength(_registerModel.Password);
+                                    <div class="progress mt-2" style="height: 5px;">
+                                        <div class="progress-bar @force.Css" style="width: @force.Pct%"></div>
+                                    </div>
+                                    <small class="text-muted" style="font-size: 0.75rem;">Strength : <strong>@force.Label</strong></small>
+                                }
+                                <ValidationMessage For="() => _registerModel.Password" class="text-danger small" />
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="confirmPassword" class="form-label fw-semibold">Confirm Password</label>
+                                <div class="input-group">
+                                    <input id="confirmPassword"
+                                           type="@(_showPassword ? "text" : "password")"
+                                           class="form-control"
+                                           placeholder="••••••••"
+                                           autocomplete="new-password"
+                                           @bind="_registerModel.ConfirmPassword"
+                                           @bind:event="oninput" />
+                                    <button type="button"
+                                            class="btn btn-outline-secondary"
+                                            @onclick="TogglePasswordVisibility"
+                                            title="@(_showPassword ? "Hide password" : "Show password")">
+                                        @(_showPassword ? "🙈" : "👁️")
+                                    </button>
+                                </div>
+                                <ValidationMessage For="() => _registerModel.ConfirmPassword" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <!-- Real-time password requirement indicators -->
+                        <div class="mb-3 p-3 bg-light rounded-2 border">
+                            <p class="small fw-semibold text-muted mb-2">Password requirements:</p>
+                            <ul class="list-unstyled small mb-0">
+                                <li class="@(HasMinLength ? "text-success fw-semibold" : "text-danger")">
+                                    <i class="bi @(HasMinLength ? "bi-check-circle-fill" : "bi-circle") me-2"></i>At least 8 characters
+                                </li>
+                                <li class="@(HasUpperCase ? "text-success fw-semibold" : "text-danger")">
+                                    <i class="bi @(HasUpperCase ? "bi-check-circle-fill" : "bi-circle") me-2"></i>At least 1 uppercase letter
+                                </li>
+                                <li class="@(HasLowerCase ? "text-success fw-semibold" : "text-danger")">
+                                    <i class="bi @(HasLowerCase ? "bi-check-circle-fill" : "bi-circle") me-2"></i>At least 1 lowercase letter
+                                </li>
+                                <li class="@(HasNumber ? "text-success fw-semibold" : "text-danger")">
+                                    <i class="bi @(HasNumber ? "bi-check-circle-fill" : "bi-circle") me-2"></i>At least 1 number
+                                </li>
+                                <li class="@(HasSpecialChar ? "text-success fw-semibold" : "text-danger")">
+                                    <i class="bi @(HasSpecialChar ? "bi-check-circle-fill" : "bi-circle") me-2"></i>At least 1 special character
+                                </li>
+                            </ul>
+                        </div>
+
+                        <hr class="my-3" />
+                        <h6 class="text-muted mb-3">Address (Optional)</h6>
+                        <!-- PREDICTIVE ADDRESS SEARCH FIELD -->
+                        <div class="mb-4 position-relative">
+                            <AddressAutocomplete Label="Search your address (Auto-complete)"
+                                                 Placeholder="Start typing to update your address (e.g., 10 Rue de la Paix)..."
+                                                 DefaultValue="@_initialAddressQuery"
+                                                 OnAddressSelected="HandleAddressMapping" />
+                        </div>
+
+                        <!-- Street & House Number -->
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-8">
+                                <label for="street" class="form-label fw-semibold">Street</label>
+                                <InputText id="street" class="form-control" placeholder="Main Street" @bind-Value="_registerModel.Street" />
+                                <ValidationMessage For="() => _registerModel.Street" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4">
+                                <label for="houseNumber" class="form-label fw-semibold">Number</label>
+                                <InputText id="houseNumber" class="form-control" placeholder="12A" @bind-Value="_registerModel.HouseNumber" />
+                                <ValidationMessage For="() => _registerModel.HouseNumber" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <!-- Postal Code & City -->
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-4">
+                                <label for="postalCode" class="form-label fw-semibold">Postal Code</label>
+                                <InputText id="postalCode" class="form-control" placeholder="1000" @bind-Value="_registerModel.PostalCode" />
+                                <ValidationMessage For="() => _registerModel.PostalCode" class="text-danger small" />
+                            </div>
+                            <div class="col-md-8">
+                                <label for="city" class="form-label fw-semibold">City</label>
+                                <InputText id="city" class="form-control" placeholder="Brussels" @bind-Value="_registerModel.City" />
+                                <ValidationMessage For="() => _registerModel.City" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        @* Visible only when an Admin creates a user *@
+                        <AuthorizeView Roles="Admin" Context="authContext">
+                            <Authorized>
+                                <hr class="my-3" />
+                                <h6 class="text-muted mb-3">Administration Settings</h6>
+
+                                <div class="row">
+                                    <div class="col-md-6 mb-3">
+                                        <label for="role" class="form-label">Assigned Role</label>
+                                        <InputSelect id="role" class="form-select" @bind-Value="_registerModel.Role">
+                                            @foreach (var role in Enum.GetValues<RoleType>())
+                                            {
+                                                <option value="@role">@role</option>
+                                            }
+                                        </InputSelect>
+                                    </div>
+
+                                    <div class="col-md-6 mb-3">
+                                        <label for="location" class="form-label">Assigned Location (Warehouse / Store)</label>
+                                        <InputSelect id="location" class="form-select" @bind-Value="_registerModel.AssignedLocationId">
+                                            <option value="">-- Global / Unassigned --</option>
+                                            @foreach (var loc in _locations)
+                                            {
+                                                <option value="@loc.Id">@loc.DisplayName</option>
+                                            }
+                                        </InputSelect>
+                                    </div>
+                                </div>
+                            </Authorized>
+                        </AuthorizeView>
+
+                        <div class="d-grid gap-2 mt-4">
+                            <button type="submit" class="btn btn-primary" disabled="@_isSubmitting">
+                                @if (_isSubmitting)
+                                {
+                                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                    <span>Creating account...</span>
+                                }
+                                else
+                                {
+                                    <span>Register</span>
+                                }
+                            </button>
+                        </div>
+                    </EditForm>
+
+                    <AuthorizeView Context="loginLinkContext">
+                        <NotAuthorized>
+                            <hr class="my-4" />
+                            <div class="text-center">
+                                <span class="text-muted">Already have an account?</span>
+                                <a href="/login" class="ms-1">Sign In</a>
+                            </div>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    private RegisterRequestDto _registerModel = new();
+    private List<LocationLookupDto> _locations = new();
+    private string? _errorMessage;
+    private string? _successMessage;
+    private bool _isSubmitting;
+    private string _initialAddressQuery = string.Empty;
+    private bool _showPassword;
+
+    private bool HasMinLength => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Length >= 8;
+    private bool HasUpperCase => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(char.IsUpper);
+    private bool HasLowerCase => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(char.IsLower);
+    private bool HasNumber => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(char.IsDigit);
+    private bool HasSpecialChar => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(ch => !char.IsLetterOrDigit(ch));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _locations = await ClientUserService.GetActiveLocationsLookupAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task HandleRegisterAsync()
+    {
+        _errorMessage = null;
+        _successMessage = null;
+        _isSubmitting = true;
+
+        try
+        {
+            var result = await ClientAuthService.RegisterAsync(_registerModel);
+
+            if (result.Succeeded)
+            {
+                var isAdmin = false;
+                if (AuthStateTask is not null)
+                {
+                    var state = await AuthStateTask;
+                    isAdmin = state.User.IsInRole(nameof(RoleType.Admin));
+                }
+
+                if (isAdmin)
+                {
+                    ToastService.ShowSuccess($"User '{_registerModel.Email}' has been created with role '{_registerModel.Role}'.");
+                    _registerModel = new RegisterRequestDto();
+                }
+                else
+                {
+                    Navigation.NavigateTo("/", forceLoad: true);
+                }
+            }
+            else
+            {
+                ToastService.ShowError(result.ErrorMessage ?? "Registration failed.");
+            }
+        }
+        catch (Exception)
+        {
+            ToastService.ShowError("An unexpected error occurred during registration.");
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// Event callback method executed when an address item layout is chosen from the auto-complete dropdown.
+    /// Maps properties directly onto the local user database tracker model reference.
+    /// </summary>
+    /// <param name="selectedAddress">The structural address DTO layer object resolved by the remote proxy engine.</param>
+    private void HandleAddressMapping(ProxyAddressItem selectedAddress)
+    {
+        _registerModel.Street = selectedAddress.Street;
+        _registerModel.HouseNumber = selectedAddress.HouseNumber;
+        _registerModel.PostalCode = selectedAddress.PostalCode;
+        _registerModel.City = selectedAddress.City;
+    }
+
+    private void TogglePasswordVisibility()
+    {
+        _showPassword = !_showPassword;
+    }
+
+    private static (int Pct, string Label, string Css) CalculateStrength(string pwd)
+    {
+        int score = 0;
+        if (pwd.Length >= 8) score++;
+        if (pwd.Any(char.IsUpper)) score++;
+        if (pwd.Any(char.IsDigit)) score++;
+        if (pwd.Any(ch => !char.IsLetterOrDigit(ch))) score++;
+        return score switch
+        {
+            <= 1 => (25, "Low", "bg-danger"),
+            2 => (50, "Medium", "bg-warning"),
+            3 => (75, "Good", "bg-info"),
+            _ => (100, "Excellent", "bg-success")
+        };
+    }
+}

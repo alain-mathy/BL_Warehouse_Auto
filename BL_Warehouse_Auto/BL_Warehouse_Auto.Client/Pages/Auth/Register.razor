@@ -162,23 +162,33 @@
                                 <ValidationMessage For="() => _registerModel.City" class="text-danger small" />
                             </div>
                         </div>
+                                                                        
+                        <hr class="my-3" />
+                        <h6 class="text-muted mb-3">Administration Settings</h6>
 
-                        @* Visible only when an Admin creates a user *@
-                        <AuthorizeView Roles="Admin" Context="authContext">
-                            <Authorized>
-                                <hr class="my-3" />
-                                <h6 class="text-muted mb-3">Administration Settings</h6>
-                                <div class="mb-3">
-                                    <label for="role" class="form-label">Assigned Role</label>
-                                    <InputSelect id="role" class="form-select" @bind-Value="_registerModel.Role">
-                                        @foreach (var role in Enum.GetValues<RoleType>())
-                                        {
-                                            <option value="@role">@role</option>
-                                        }
-                                    </InputSelect>
-                                </div>
-                            </Authorized>
-                        </AuthorizeView>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label for="role" class="form-label">Assigned Role</label>
+                                <InputSelect id="role" class="form-select" @bind-Value="_registerModel.Role">
+                                    @foreach (var role in Enum.GetValues<RoleType>())
+                                    {
+                                        <option value="@role">@role</option>
+                                    }
+                                </InputSelect>
+                            </div>
+
+                            <div class="col-md-6 mb-3">
+                                <label for="location" class="form-label">Assigned Location (Warehouse / Store)</label>
+                                <InputSelect id="location" class="form-select" @bind-Value="_registerModel.AssignedLocationId">
+                                    <option value="">-- Global / Unassigned --</option>
+                                    @foreach (var loc in _locations)
+                                    {
+                                        <option value="@loc.Id">@loc.DisplayName</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        </div>
+
 
                         <div class="d-grid gap-2 mt-4">
                             <button type="submit" class="btn btn-primary" disabled="@_isSubmitting">
@@ -194,16 +204,6 @@
                             </button>
                         </div>
                     </EditForm>
-
-                    <AuthorizeView Context="loginLinkContext">
-                        <NotAuthorized>
-                            <hr class="my-4" />
-                            <div class="text-center">
-                                <span class="text-muted">Already have an account?</span>
-                                <a href="/login" class="ms-1">Sign In</a>
-                            </div>
-                        </NotAuthorized>
-                    </AuthorizeView>
                 </div>
             </div>
         </div>
@@ -215,6 +215,7 @@
     private Task<AuthenticationState>? AuthStateTask { get; set; }
 
     private RegisterRequestDto _registerModel = new();
+    private List<LocationLookupDto> _locations = new();
     private string? _errorMessage;
     private string? _successMessage;
     private bool _isSubmitting;
@@ -226,6 +227,15 @@
     private bool HasLowerCase => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(char.IsLower);
     private bool HasNumber => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(char.IsDigit);
     private bool HasSpecialChar => !string.IsNullOrEmpty(_registerModel.Password) && _registerModel.Password.Any(ch => !char.IsLetterOrDigit(ch));
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            _locations = await ClientUserService.GetActiveLocationsLookupAsync();
+            StateHasChanged();
+        }
+    }
 
     private async Task HandleRegisterAsync()
     {
