@@ -1,6 +1,7 @@
 using BL_Warehouse_Auto.Client.Pages;
 using BL_Warehouse_Auto.Client.Services;
 using BL_Warehouse_Auto.Components;
+using BL_Warehouse_Auto.Hubs;
 using BL_Warehouse_Auto.Security;
 using BL_Warehouse_Auto.Services;
 using BL_Warehouse_Auto.Shared.Interfaces;
@@ -48,9 +49,11 @@ builder.Services.AddSingleton<IPasswordHasher, PasswordHasher>();
 builder.Services.AddScoped<IAuthService, ServerAuthService>();
 builder.Services.AddScoped<IUserService, ServerUserService>();
 builder.Services.AddScoped<ILocationService, ServerLocationService>();
+builder.Services.AddScoped<IProductService, ServerProductService>();
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddSignalR();
 
 var app = builder.Build();
 
@@ -72,6 +75,8 @@ app.UseAntiforgery();
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapHub<ScannerHub>("/scannerhub");
+
 app.MapControllers();
 
 app.MapStaticAssets();

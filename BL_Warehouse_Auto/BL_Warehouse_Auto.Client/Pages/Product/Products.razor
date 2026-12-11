@@ -1,0 +1,330 @@
+﻿@page "/products"
+@attribute [Authorize]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Product Catalog - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Product Catalog</h3>
+        <small class="text-muted">Manage SKUs, EAN barcodes, pricing, and stock reorder alerts</small>
+    </div>
+
+    <AuthorizeView Roles="@($"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")">
+        <Authorized>
+            <button type="button" class="btn btn-primary" @onclick="OpenCreateModal">
+                <i class="bi bi-plus-lg me-1"></i> Add Product
+            </button>
+        </Authorized>
+    </AuthorizeView>
+</div>
+
+@* Barcode Scanner & Quick Search Bar *@
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-body">
+        <div class="row g-2 align-items-center">
+            <div class="col-md-7">
+                <BarcodeScannerSimulator OnBarcodeScanned="HandleBarcodeScannedAsync" />
+            </div>
+            <div class="col-md-5 d-flex gap-2">
+                <input type="text"
+                       class="form-control"
+                       placeholder="Filter by name or SKU..."
+                       @bind="_searchTerm"
+                       @bind:event="oninput"
+                       @onkeyup="HandleSearchKeyUpAsync" />
+                @if (!string.IsNullOrWhiteSpace(_searchTerm))
+                {
+                    <button type="button" class="btn btn-outline-secondary" @onclick="ClearSearchAsync" title="Clear filter">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                }
+                <button type="button" class="btn btn-outline-primary" @onclick="LoadProductsAsync">Filter</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+@if (_isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-muted mt-2">Loading catalog...</p>
+    </div>
+}
+else if (!_products.Any())
+{
+    <div class="alert alert-info">
+        No products found matching your criteria.
+    </div>
+}
+else
+{
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>SKU</th>
+                        <th>EAN Barcode</th>
+                        <th>Product Name</th>
+                        <th class="text-end">Purchase Price</th>
+                        <th class="text-end">Selling Price</th>
+                        <th class="text-end">Margin</th>
+                        <th class="text-center">Reorder Point</th>
+                        <AuthorizeView Roles="@($"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")">
+                            <Authorized>
+                                <th class="text-end">Actions</th>
+                            </Authorized>
+                        </AuthorizeView>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var prod in _products)
+                    {
+                        <tr>
+                            <td class="fw-bold font-monospace">@prod.Sku</td>
+                            <td class="font-monospace text-muted"><i class="bi bi-upc me-1"></i>@prod.Ean</td>
+                            <td class="fw-semibold">@prod.Name</td>
+                            <td class="text-end">@prod.PurchasePrice.ToString("C2")</td>
+                            <td class="text-end fw-semibold">@prod.SellingPrice.ToString("C2")</td>
+                            <td class="text-end">
+                                <span class="badge @(prod.Margin >= 0 ? "bg-success-subtle text-success" : "bg-danger-subtle text-danger")">
+                                    @prod.Margin.ToString("C2") (@prod.MarginPercentage%)
+                                </span>
+                            </td>
+                            <td class="text-center">
+                                <span class="badge bg-secondary-subtle text-dark border">@prod.ReorderPoint units</span>
+                            </td>
+                            <AuthorizeView Roles="@($"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")">
+                                <Authorized>
+                                    <td class="text-end">
+                                        <button type="button" class="btn btn-outline-primary btn-sm me-1" @onclick="() => OpenEditModal(prod)">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-pencil" viewBox="0 0 16 16">
+                                                <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325" />
+                                            </svg>
+                                        </button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => _productToDelete = prod">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16">
+                                                <path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z" />
+                                                <path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z" />
+                                            </svg>
+                                        </button>
+                                    </td>
+                                </Authorized>
+                            </AuthorizeView>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@* Create / Edit Product Modal *@
+@if (_formModel is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title">@(_isEditMode ? $"Edit Product - {_formModel.Sku}" : "Add New Product")</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseModal"></button>
+                </div>
+                <EditForm Model="_formModel" OnValidSubmit="SaveProductAsync">
+                    <DataAnnotationsValidator />
+                    <div class="modal-body">
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">SKU (Internal Reference)</label>
+                                <InputText class="form-control text-uppercase font-monospace" @bind-Value="_formModel.Sku" placeholder="e.g. PRD-001" />
+                                <ValidationMessage For="@(() => _formModel.Sku)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">EAN Barcode (Scan or Type)</label>
+                                <InputText class="form-control font-monospace" @bind-Value="_formModel.Ean" placeholder="e.g. 5412345678901" />
+                                <ValidationMessage For="@(() => _formModel.Ean)" class="text-danger small" />
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Product Name</label>
+                            <InputText class="form-control" @bind-Value="_formModel.Name" />
+                            <ValidationMessage For="@(() => _formModel.Name)" class="text-danger small" />
+                        </div>
+
+                        <div class="row">
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Purchase Price (€)</label>
+                                <InputNumber class="form-control" @bind-Value="_formModel.PurchasePrice" />
+                                <ValidationMessage For="@(() => _formModel.PurchasePrice)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Selling Price (€)</label>
+                                <InputNumber class="form-control" @bind-Value="_formModel.SellingPrice" />
+                                <ValidationMessage For="@(() => _formModel.SellingPrice)" class="text-danger small" />
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label">Reorder Alert Threshold</label>
+                                <InputNumber class="form-control" @bind-Value="_formModel.ReorderPoint" />
+                                <ValidationMessage For="@(() => _formModel.ReorderPoint)" class="text-danger small" />
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" @onclick="CloseModal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" disabled="@_isSaving">
+                            @(_isSaving ? "Saving..." : (_isEditMode ? "Save Changes" : "Create Product"))
+                        </button>
+                    </div>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+}
+
+@* Delete Confirmation Modal *@
+@if (_productToDelete is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title">Delete Product</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _productToDelete = null"></button>
+                </div>
+                <div class="modal-body">
+                    Are you sure you want to delete @_productToDelete.Name (@_productToDelete.Sku)?
+                    <button type="button" class="btn btn-secondary" @onclick="() => _productToDelete = null">
+                        Cancel
+                        <button type="button" class="btn btn-danger" @onclick="DeleteProductAsync">
+Delete
+</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<ProductDto> _products = new();
+    private ProductDto? _formModel;
+    private ProductDto? _productToDelete;
+    private string? _searchTerm;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private bool _isEditMode;
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadProductsAsync();
+    }
+    private async Task LoadProductsAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _products = await ClientProductService.GetAllProductsAsync(_searchTerm);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+    private async Task HandleSearchKeyUpAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await LoadProductsAsync();
+        }
+    }
+    private async Task ClearSearchAsync()
+    {
+        _searchTerm = null;
+        await LoadProductsAsync();
+    }
+    private void OpenCreateModal()
+    {
+        _isEditMode = false;
+        _formModel = new ProductDto { ReorderPoint = 10 };
+    }
+    private void OpenEditModal(ProductDto product)
+    {
+        _isEditMode = true;
+        _formModel = new ProductDto
+        {
+            Id = product.Id,
+            Sku = product.Sku,
+            Ean = product.Ean,
+            Name = product.Name,
+            PurchasePrice = product.PurchasePrice,
+            SellingPrice = product.SellingPrice,
+            ReorderPoint = product.ReorderPoint
+        };
+    }
+    private void CloseModal() => _formModel = null;
+    private async Task SaveProductAsync()
+    {
+        if (_formModel is null) return;
+        _isSaving = true;
+        try
+        {
+            var (succeeded, error) = _isEditMode
+            ? await ClientProductService.UpdateProductAsync(_formModel)
+            : await ClientProductService.CreateProductAsync(_formModel);
+            if (succeeded)
+            {
+                ToastService.ShowSuccess(_isEditMode ? "Product updated successfully." : "Product created successfully.");
+                _formModel = null;
+                await LoadProductsAsync();
+            }
+            else
+            {
+                ToastService.ShowError(error ?? "Operation failed.");
+            }
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+    private async Task DeleteProductAsync()
+    {
+        if (_productToDelete is null) return;
+        var (succeeded, error) = await ClientProductService.DeleteProductAsync(_productToDelete.Id);
+        if (succeeded)
+        {
+            ToastService.ShowSuccess("Product deleted successfully.");
+            _productToDelete = null;
+            await LoadProductsAsync();
+        }
+        else
+        {
+            ToastService.ShowError(error ?? "Failed to delete product.");
+            _productToDelete = null;
+        }
+    }
+
+    private async Task HandleBarcodeScannedAsync(string scannedEan)
+    {
+        var existingProduct = await ClientProductService.GetProductByEanAsync(scannedEan);
+
+        if (existingProduct is not null)
+        {
+            _searchTerm = scannedEan;
+            _products = new List<ProductDto> { existingProduct };
+            ToastService.ShowSuccess($"Product found: {existingProduct.Name} ({existingProduct.Sku})");
+        }
+        else
+        {
+            ToastService.ShowInfo($"Unknown barcode '{scannedEan}'. Opening creation form...");
+            _isEditMode = false;
+            _formModel = new ProductDto
+            {
+                Ean = scannedEan,
+                ReorderPoint = 10
+            };
+        }
+    }
+
+}

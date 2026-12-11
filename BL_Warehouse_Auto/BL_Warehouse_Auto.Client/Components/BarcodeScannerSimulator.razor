@@ -1,0 +1,288 @@
+﻿@using Microsoft.AspNetCore.SignalR.Client
+
+@implements IAsyncDisposable
+
+<div class="input-group">
+    <span class="input-group-text bg-dark text-white">
+        <i class="bi bi-upc-scan"></i>
+    </span>
+    <input @ref="_scannerInput"
+           type="text"
+           class="form-control font-monospace"
+           placeholder="Scan barcode or enter EAN..."
+           @bind="_scannedEan"
+           @bind:event="oninput"
+           @onkeyup="HandleKeyUpAsync" />
+
+    <button type="button" class="btn btn-primary" @onclick="TriggerScanAsync">
+        Scan
+    </button>
+
+    <!-- Button 1 : Turn on the camera (click on the SMARTPHONE) -->
+    <button type="button" class="btn btn-outline-primary" @onclick="OpenCameraAsync" title="Open camera on smartphone">
+        <i class="bi bi-camera me-1"></i> Camera
+    </button>
+
+    <!-- Button 2 : Display the barcode on the screen (click on the PC) -->
+    <div class="dropdown">
+        <button class="btn btn-outline-dark dropdown-toggle"
+                type="button"
+                @onclick="ToggleDisplayMenuAsync"
+                title="Display a barcode on PC screen to scan with phone">
+            <i class="bi bi-upc me-1"></i> Show Barcode
+        </button>
+
+        @if (_showDisplayMenu)
+        {
+            <div class="dropdown-menu dropdown-menu-end show shadow p-2" style="min-width: 280px; right: 0; left: auto; z-index: 1050;">
+                <div class="dropdown-header px-2 py-1 small fw-bold text-primary">
+                    Display barcode on screen:
+                </div>
+                @if (_sampleProducts.Count == 0)
+                {
+                    <div class="px-2 py-1 text-muted small">No products in catalog yet.</div>
+                }
+                else
+                {
+                    <button type="button"
+                            class="dropdown-item small py-2 text-primary fw-semibold border-bottom mb-1"
+                            @onclick="ShowNewRandomBarcodeAsync">
+                        <i class="bi bi-plus-circle me-1"></i> Generate New EAN (Add Product)
+                    </button>
+
+                    @foreach (var prod in _sampleProducts)
+                    {
+                        <button type="button"
+                                class="dropdown-item small py-2 d-flex justify-content-between align-items-center"
+                                @onclick="() => ShowBarcodeModalAsync(prod)">
+                            <span class="text-truncate me-2">@prod.Name</span>
+                            <span class="badge bg-light text-dark border font-monospace">@prod.Ean</span>
+                        </button>
+                    }
+                }
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Modal 1 : Giant barcode displayed on the PC screen -->
+@if (_displayedProduct is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.75);">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title">@_displayedProduct.Name (@_displayedProduct.Sku)</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _displayedProduct = null"></button>
+                </div>
+                <div class="modal-body text-center py-5 bg-white">
+                    <canvas id="pc-screen-barcode" style="max-width: 100%;"></canvas>
+                    <p class="text-muted small mt-3 mb-0">
+                        Open the app on your smartphone, tap <strong>Camera</strong>, and scan this screen.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Modal 2 : Camera open on the smartphone -->
+@if (_isCameraOpen)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.75);">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title"><i class="bi bi-camera me-2"></i>Scanning...</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="CloseCameraAsync"></button>
+                </div>
+                <div class="modal-body text-center">
+                    <div id="reader" style="width: 100%; min-height: 260px;"></div>
+                    <small class="text-muted d-block mt-2">Point your phone camera at the barcode on your PC screen</small>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public EventCallback<string> OnBarcodeScanned { get; set; }
+
+    private ElementReference _scannerInput;
+    private string _scannedEan = string.Empty;
+    private bool _showDisplayMenu;
+    private bool _isCameraOpen;
+    private ProductDto? _displayedProduct;
+    private List<ProductDto> _sampleProducts = new();
+    private DotNetObjectReference<BarcodeScannerSimulator>? _dotNetRef;
+    private IJSObjectReference? _jsModule;
+    private HubConnection? _hubConnection;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Connect to the SignalR Hub to receive scans from the smartphone on the PC
+        _hubConnection = new HubConnectionBuilder()
+            .WithUrl(Navigation.ToAbsoluteUri("/scannerhub"))
+            .WithAutomaticReconnect()
+            .Build();
+
+        _hubConnection.On<string>("ReceiveBarcodeScan", async (scannedEan) =>
+        {
+            await InvokeAsync(async () =>
+            {
+                // Close the barcode display modal on the PC
+                _displayedProduct = null;
+                StateHasChanged();
+
+                // Open the creation modal (or filter the product) on the PC
+                await OnBarcodeScanned.InvokeAsync(scannedEan);
+            });
+        });
+
+        await _hubConnection.StartAsync();
+    }
+
+    private async Task HandleKeyUpAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(_scannedEan))
+        {
+            await TriggerScanAsync();
+        }
+    }
+
+    private async Task TriggerScanAsync()
+    {
+        var code = _scannedEan.Trim();
+        if (string.IsNullOrEmpty(code)) return;
+
+        _scannedEan = string.Empty;
+        await OnBarcodeScanned.InvokeAsync(code);
+        await _scannerInput.FocusAsync();
+    }
+
+    private async Task ToggleDisplayMenuAsync()
+    {
+        _showDisplayMenu = !_showDisplayMenu;
+        if (_showDisplayMenu)
+        {
+            _sampleProducts = await ClientProductService.GetAllProductsAsync();
+        }
+    }
+
+    private async Task ShowBarcodeModalAsync(ProductDto product)
+    {
+        _showDisplayMenu = false;
+        _displayedProduct = product;
+        StateHasChanged();
+        await Task.Delay(100);
+
+        _jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/BarcodeScannerSimulator.razor.js");
+        await _jsModule.InvokeVoidAsync("renderBarcodeOnScreen", "pc-screen-barcode", product.Ean);
+    }
+
+    private async Task OpenCameraAsync()
+    {
+        _isCameraOpen = true;
+        StateHasChanged();
+        await Task.Delay(150);
+
+        try
+        {
+            _jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/BarcodeScannerSimulator.razor.js");
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+            await _jsModule.InvokeVoidAsync("startScanner", "reader", _dotNetRef);
+        }
+        catch (Exception ex)
+        {
+            _isCameraOpen = false;
+            ToastService.ShowWarning($"Camera error: {ex.Message}");
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnCameraScanSuccess(string decodedText)
+    {
+        _isCameraOpen = false;
+        StateHasChanged();
+
+        // If connected to the Hub, send the scan to the PC
+        if (_hubConnection is not null && _hubConnection.State == HubConnectionState.Connected)
+        {
+            await _hubConnection.InvokeAsync("BroadcastBarcodeScan", decodedText);
+            ToastService.ShowSuccess($"Barcode '{decodedText}' sent to PC!");
+        }
+        else
+        {
+            await OnBarcodeScanned.InvokeAsync(decodedText);
+        }
+    }
+
+    private async Task CloseCameraAsync()
+    {
+        if (_jsModule is not null)
+        {
+            await _jsModule.InvokeVoidAsync("stopScanner");
+        }
+        _isCameraOpen = false;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_jsModule is not null)
+        {
+            await _jsModule.InvokeVoidAsync("stopScanner");
+            await _jsModule.DisposeAsync();
+        }
+        if (_hubConnection is not null)
+        {
+            await _hubConnection.DisposeAsync();
+        }
+        _dotNetRef?.Dispose();
+    }
+
+    private async Task ShowNewRandomBarcodeAsync()
+    {
+        _showDisplayMenu = false;
+        var newEan = GenerateValidBelgianEan13();
+
+        _displayedProduct = new ProductDto
+        {
+            Sku = "NEW-ITEM",
+            Name = "New Unregistered Product",
+            Ean = newEan
+        };
+
+        StateHasChanged();
+        await Task.Delay(100);
+
+        _jsModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./Components/BarcodeScannerSimulator.razor.js");
+        await _jsModule.InvokeVoidAsync("renderBarcodeOnScreen", "pc-screen-barcode", newEan);
+    }
+
+    private static string GenerateValidBelgianEan13()
+    {
+        // Préfixe 541 (Belgique) + 9 chiffres aléatoires
+        var base12 = $"541{Random.Shared.NextInt64(100000000, 999999999)}";
+        int sum = 0;
+
+        for (int i = 0; i < 12; i++)
+        {
+            int digit = base12[i] - '0';
+            sum += (i % 2 == 0) ? digit : digit * 3;
+        }
+
+        int checkDigit = (10 - (sum % 10)) % 10;
+        return $"{base12}{checkDigit}";
+    }
+
+
+    // public async ValueTask DisposeAsync()
+    // {
+    //     if (_jsModule is not null)
+    //     {
+    //         await _jsModule.InvokeVoidAsync("stopScanner");
+    //         await _jsModule.DisposeAsync();
+    //     }
+    //     _dotNetRef?.Dispose();
+    // }
+}

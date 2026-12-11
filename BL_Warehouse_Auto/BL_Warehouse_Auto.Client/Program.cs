@@ -20,5 +20,6 @@ builder.Services.AddScoped<ToastService>();
 builder.Services.AddScoped<IAddressService, ClientAddressService>();
 builder.Services.AddScoped<IUserService, ClientUserService>();
 builder.Services.AddScoped<ILocationService, ClientLocationService>();
+builder.Services.AddScoped<IProductService, ClientProductService>();
 
 await builder.Build().RunAsync();
