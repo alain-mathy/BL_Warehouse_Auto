@@ -1,0 +1,26 @@
+﻿@* @rendermode InteractiveAuto *@
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<AuthorizeView>
+    <Authorized>
+        <div class="d-flex align-items-center gap-3">
+            <span class="text-light small">
+                Hello, <strong>@context.User.Identity?.Name</strong>
+            </span>
+            <button type="button" class="btn btn-outline-light btn-sm" @onclick="HandleLogoutAsync">
+                Logout
+            </button>
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <a href="/login" class="btn btn-outline-light btn-sm">Sign In</a>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private async Task HandleLogoutAsync()
+    {
+        await ClientAuthService.LogoutAsync();
+        Navigation.NavigateTo("/login", forceLoad: true);
+    }
+}

@@ -1,0 +1,120 @@
+﻿@* @rendermode InteractiveAuto *@
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<AuthorizeView>
+    <Authorized>
+        <div class="d-flex align-items-center gap-3">
+            <!-- User Dropdown -->
+            <div class="dropdown position-relative">
+                <button type="button"
+                        class="btn btn-light btn-sm dropdown-toggle d-flex align-items-center gap-2 fw-semibold border"
+                        @onclick="ToggleDropdown"
+                        aria-expanded="@_isDropdownOpen">
+                    <i class="bi bi-person-circle text-primary"></i>
+                    <span>Hello, @GetDisplayName(context.User)</span>
+                    <span class="badge bg-secondary-subtle text-dark border">@GetUserRole(context.User)</span>
+                </button>
+
+                @if (_isDropdownOpen)
+                {
+                    <!-- Transparent backdrop to close dropdown when clicking outside -->
+                    <div class="position-fixed top-0 start-0 w-100 h-100"
+                         style="z-index: 1040;"
+                         @onclick="CloseDropdown"></div>
+
+                    <ul class="dropdown-menu dropdown-menu-end show shadow-sm border-0 mt-1"
+                        style="z-index: 1050; right: 0; left: auto; min-width: 210px;"
+                        @onclick:stopPropagation="true">
+                        <li>
+                            <button type="button"
+                                    class="dropdown-item d-flex align-items-center gap-2 py-2"
+                                    @onclick='() => NavigateTo("/profile")'>
+                                <i class="bi bi-person text-primary"></i>
+                                <span>Profile</span>
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button"
+                                    class="dropdown-item d-flex align-items-center gap-2 py-2"
+                                    @onclick='() => NavigateTo("/change-password")'>
+                                <i class="bi bi-key text-primary"></i>
+                                <span>Change Password</span>
+                            </button>
+                        </li>
+
+                        @if (context.User.IsInRole(nameof(RoleType.Admin)))
+                        {
+                            <li><hr class="dropdown-divider" /></li>
+                            <li>
+                                <button type="button"
+                                        class="dropdown-item d-flex align-items-center gap-2 py-2"
+                                        @onclick='() => NavigateTo("/register")'>
+                                    <i class="bi bi-person-plus text-primary"></i>
+                                    <span>Create User</span>
+                                </button>
+                            </li>
+                        }
+                    </ul>
+                }
+            </div>
+
+            <!-- Logout Form (Triggers a real HTTP POST to clear the cookie cleanly) -->
+            <form method="post" action="/api/auth/logout" class="m-0">
+                <AntiforgeryToken />
+                <button type="submit" class="btn btn-outline-danger btn-sm fw-semibold">
+                    <i class="bi bi-box-arrow-right me-1"></i>
+                    <span>Logout</span>
+                </button>
+            </form>
+
+        </div>
+    </Authorized>
+    <NotAuthorized>
+        <div class="d-flex align-items-center gap-2">
+            <a href="/login" class="btn btn-outline-primary btn-sm fw-semibold">Sign In</a>
+        </div>
+    </NotAuthorized>
+</AuthorizeView>
+
+@code {
+    private bool _isLoggingOut;
+    private bool _isDropdownOpen;
+
+    private void ToggleDropdown() => _isDropdownOpen = !_isDropdownOpen;
+
+    private void CloseDropdown() => _isDropdownOpen = false;
+
+    private static string GetDisplayName(ClaimsPrincipal user)
+    {
+        return user.Identity?.Name
+            ?? user.FindFirst(ClaimTypes.GivenName)?.Value
+            ?? user.FindFirst(ClaimTypes.Email)?.Value
+            ?? "User";
+    }
+
+    private static string GetUserRole(ClaimsPrincipal user)
+    {
+        return user.FindFirst(ClaimTypes.Role)?.Value ?? "User";
+    }
+
+    private async Task HandleLogoutAsync()
+    {
+        _isLoggingOut = true;
+
+        try
+        {
+            await ClientAuthService.LogoutAsync();
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+        finally
+        {
+            _isLoggingOut = false;
+        }
+    }
+
+    private void NavigateTo(string url)
+    {
+        _isDropdownOpen = false;
+        Navigation.NavigateTo(url);
+    }
+}
