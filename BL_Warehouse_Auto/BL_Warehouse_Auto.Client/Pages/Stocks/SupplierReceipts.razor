@@ -1,0 +1,312 @@
+﻿@page "/receipts"
+@attribute [Authorize(Roles = $"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Supplier Receipts - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Supplier Receipts (Inbound Receiving)</h3>
+        <small class="text-muted">Scan incoming supplier deliveries directly into central warehouse stock</small>
+    </div>
+    <a href="/stocks" class="btn btn-outline-secondary">
+        <i class="bi bi-layers me-1"></i> Stock Levels
+    </a>
+</div>
+
+<div class="row g-4">
+    <!-- Left / Top: New Supplier Receipt Form -->
+    <div class="col-lg-7">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-primary text-white fw-semibold">
+                <i class="bi bi-box-arrow-in-down me-2"></i> New Delivery Receipt
+            </div>
+            <div class="card-body">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Destination Warehouse</label>
+                        <select class="form-select" @bind="_receiptModel.WarehouseLocationId">
+                            <option value="0">-- Select Warehouse --</option>
+                            @foreach (var wh in _warehouses)
+                            {
+                                <option value="@wh.Id">[@wh.Code] @wh.Name</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold">Supplier Delivery / PO Reference</label>
+                        <input type="text" class="form-control font-monospace" @bind="_receiptModel.ReferenceNumber" placeholder="e.g. PO-2026-0142" />
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label fw-semibold">Notes / Carrier Info (Optional)</label>
+                    <input type="text" class="form-control" @bind="_receiptModel.Notes" placeholder="e.g. DHL Freight - 3 pallets checked" />
+                </div>
+
+                <hr />
+
+                <!-- Barcode Scanner & Manual Product Adder -->
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-primary">
+                        1. Scan Incoming Product Barcode (Auto-increments quantity)
+                    </label>
+                    <BarcodeScannerSimulator OnBarcodeScanned="HandleBarcodeScannedAsync" />
+                </div>
+
+                <div class="mb-4">
+                    <label class="form-label small fw-bold text-secondary">
+                        2. Or Add Product Manually
+                    </label>
+                    <div class="input-group">
+                        <select class="form-select" @bind="_selectedManualProductId">
+                            <option value="0">-- Choose product from catalog --</option>
+                            @foreach (var prod in _catalogProducts)
+                            {
+                                <option value="@prod.Id">[@prod.Sku] @prod.Name (EAN: @prod.Ean)</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-outline-primary" @onclick="AddManualProduct">
+                            <i class="bi bi-plus-lg me-1"></i> Add Line
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Receipt Lines Table -->
+                @if (!_receiptModel.Lines.Any())
+                {
+                    <div class="alert alert-light border text-center text-muted py-4">
+                        <i class="bi bi-upc-scan fs-3 d-block mb-2"></i>
+                        Scan a barcode or select a product above to start building the receipt.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive mb-3">
+                        <table class="table table-sm table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>SKU</th>
+                                    <th>Product</th>
+                                    <th style="width: 110px;" class="text-center">Qty Received</th>
+                                    <th class="text-end">Unit Cost</th>
+                                    <th class="text-end">Subtotal</th>
+                                    <th style="width: 45px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _receiptModel.Lines)
+                                {
+                                    <tr>
+                                        <td class="font-monospace fw-bold">@line.Sku</td>
+                                        <td>
+                                            <div>@line.ProductName</div>
+                                            <small class="text-muted font-monospace">@line.Ean</small>
+                                        </td>
+                                        <td>
+                                            <input type="number" class="form-control form-control-sm text-center fw-bold" min="1" @bind="line.Quantity" />
+                                        </td>
+                                        <td class="text-end small">@line.UnitPurchasePrice.ToString("C2")</td>
+                                        <td class="text-end fw-semibold">@line.LineTotal.ToString("C2")</td>
+                                        <td class="text-center">
+                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1" @onclick="() => RemoveLine(line)">
+                                                <i class="bi bi-x"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                            <tfoot class="table-light fw-bold">
+                                <tr>
+                                    <td colspan="2" class="text-end">Total</td>
+                                    <td class="text-center">@_receiptModel.Lines.Sum(l => l.Quantity) units</td>
+                                    <td></td>
+                                    <td class="text-end text-primary">@_receiptModel.Lines.Sum(l => l.LineTotal).ToString("C2")</td>
+                                    <td></td>
+                                </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+
+                    <div class="d-flex justify-content-between align-items-center">
+                        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ResetForm">
+                            Clear Receipt
+                        </button>
+                        <button type="button" class="btn btn-success fw-semibold" disabled="@_isSubmitting" @onclick="SubmitReceiptAsync">
+                            <i class="bi bi-check2-circle me-1"></i>
+                            @(_isSubmitting ? "Processing..." : "Confirm & Post to Warehouse Stock")
+                        </button>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <!-- Right / Bottom: Recent Supplier Receipts History -->
+    <div class="col-lg-5">
+        <div class="card shadow-sm border-0">
+            <div class="card-header bg-light fw-semibold">
+                <i class="bi bi-clock-history me-2"></i> Recent Supplier Receipts
+            </div>
+            <div class="card-body p-0">
+                @if (_isLoadingHistory)
+                {
+                    <div class="text-center py-4">
+                        <div class="spinner-border spinner-border-sm text-primary" role="status"></div>
+                    </div>
+                }
+                else if (!_recentReceipts.Any())
+                {
+                    <div class="p-4 text-center text-muted small">
+                        No supplier receipts recorded yet.
+                    </div>
+                }
+                else
+                {
+                    <div class="list-group list-group-flush">
+                        @foreach (var item in _recentReceipts.Take(15))
+                        {
+                            <div class="list-group-item">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <span class="badge bg-success-subtle text-success border font-monospace">@item.ReferenceNumber</span>
+                                    <small class="text-muted">@item.CreatedAt.ToLocalTime().ToString("g")</small>
+                                </div>
+                                <div class="fw-semibold mt-1">
+                                    <span class="font-monospace text-primary">@item.ProductSku</span> - @item.ProductName
+                                </div>
+                                <div class="d-flex justify-content-between small text-muted mt-1">
+                                    To: @item.DestinationLocationDisplay
+                                    +@item.Quantity units
+                                </div>
+                            </div>
+
+                        }
+
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private SupplierReceiptBatchDto _receiptModel = new();
+    private List<LocationDto> _warehouses = new();
+    private List<ProductDto> _catalogProducts = new();
+    private List<StockMovementDto> _recentReceipts = new();
+    private int _selectedManualProductId;
+    private bool _isLoadingHistory = true;
+    private bool _isSubmitting;
+    protected override async Task OnInitializedAsync()
+    {
+        var allLocations = await ClientLocationService.GetAllLocationsAsync();
+        _warehouses = allLocations.Where(l => l.IsActive && l.Type == LocationType.Warehouse).ToList();
+        _catalogProducts = await ClientProductService.GetAllProductsAsync();
+        ResetForm();
+        await LoadRecentReceiptsAsync();
+    }
+    private void ResetForm()
+    {
+        var defaultWh = _warehouses.FirstOrDefault();
+        _receiptModel = new SupplierReceiptBatchDto
+        {
+            WarehouseLocationId = defaultWh?.Id ?? 0,
+            ReferenceNumber = $"PO-{DateTime.Now:yyyyMMdd}-{Random.Shared.Next(100, 999)}"
+        };
+    }
+    private async Task LoadRecentReceiptsAsync()
+    {
+        _isLoadingHistory = true;
+        try
+        {
+            _recentReceipts = await ClientStockService.GetMovementsAsync(null, null, MovementType.SupplierReceipt);
+        }
+        finally
+        {
+            _isLoadingHistory = false;
+        }
+    }
+    private async Task HandleBarcodeScannedAsync(string scannedEan)
+    {
+        var product = await ClientProductService.GetProductByEanAsync(scannedEan);
+        if (product is null)
+        {
+            ToastService.ShowWarning($"Unknown barcode '{scannedEan}'. Please create the product in Catalog first.");
+            return;
+        }
+        AddOrIncrementProduct(product);
+    }
+    private void AddManualProduct()
+    {
+        if (_selectedManualProductId <= 0) return;
+        var product = _catalogProducts.FirstOrDefault(p => p.Id == _selectedManualProductId);
+        if (product is not null)
+        {
+            AddOrIncrementProduct(product);
+            _selectedManualProductId = 0;
+        }
+    }
+    private void AddOrIncrementProduct(ProductDto product)
+    {
+        var existingLine = _receiptModel.Lines.FirstOrDefault(l => l.ProductId == product.Id);
+        if (existingLine is not null)
+        {
+            existingLine.Quantity += 1;
+            ToastService.ShowInfo($"{product.Sku} quantity incremented to {existingLine.Quantity}.");
+        }
+        else
+        {
+            _receiptModel.Lines.Add(new SupplierReceiptLineDto
+            {
+                ProductId = product.Id,
+                Sku = product.Sku,
+                Ean = product.Ean,
+                ProductName = product.Name,
+                UnitPurchasePrice = product.PurchasePrice,
+                Quantity = 1
+            });
+            ToastService.ShowSuccess($"Added {product.Name} to receipt.");
+        }
+    }
+    private void RemoveLine(SupplierReceiptLineDto line)
+    {
+        _receiptModel.Lines.Remove(line);
+    }
+    private async Task SubmitReceiptAsync()
+    {
+        if (_receiptModel.WarehouseLocationId <= 0)
+        {
+            ToastService.ShowError("Please select a destination warehouse.");
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(_receiptModel.ReferenceNumber))
+        {
+            ToastService.ShowError("Please enter a Supplier / PO Reference number.");
+            return;
+        }
+        if (!_receiptModel.Lines.Any())
+        {
+            ToastService.ShowError("Please add at least one product line.");
+            return;
+        }
+        _isSubmitting = true;
+        try
+        {
+            var (succeeded, error) = await ClientStockService.RecordSupplierReceiptBatchAsync(_receiptModel, 0);
+            if (succeeded)
+            {
+                ToastService.ShowSuccess($"Supplier receipt '{_receiptModel.ReferenceNumber}' posted to warehouse stock!");
+                ResetForm();
+                await LoadRecentReceiptsAsync();
+            }
+            else
+            {
+                ToastService.ShowError(error ?? "Failed to post supplier receipt.");
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+}

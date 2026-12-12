@@ -228,5 +228,107 @@ namespace BL_Warehouse_Auto.Services
                 return (false, $"Database error while recording movement: {ex.Message}");
             }
         }
+
+        public async Task<(bool Succeeded, string? ErrorMessage)> RecordSupplierReceiptBatchAsync(SupplierReceiptBatchDto dto, int userId)
+        {
+            if (dto.Lines is null || dto.Lines.Count == 0)
+            {
+                return (false, "At least one product line is required.");
+            }
+
+            var warehouse = await _context.Locations
+                .FirstOrDefaultAsync(l => l.Id == dto.WarehouseLocationId && l.IsActive);
+
+            if (warehouse is null || warehouse.Type != LocationType.Warehouse)
+            {
+                return (false, "Supplier receipts can only be recorded at an active central Warehouse.");
+            }
+
+            // Group duplicate product lines if the same SKU was added twice
+            var consolidatedLines = dto.Lines
+                .GroupBy(l => l.ProductId)
+                .Select(g => new
+                {
+                    ProductId = g.Key,
+                    TotalQuantity = g.Sum(x => x.Quantity)
+                })
+                .ToList();
+
+            if (consolidatedLines.Any(l => l.TotalQuantity <= 0))
+            {
+                return (false, "All line quantities must be greater than zero.");
+            }
+
+            var productIds = consolidatedLines.Select(l => l.ProductId).ToList();
+            var validProductIds = await _context.Products
+                .Where(p => productIds.Contains(p.Id))
+                .Select(p => p.Id)
+                .ToListAsync();
+
+            if (validProductIds.Count != productIds.Count)
+            {
+                return (false, "One or more selected products do not exist.");
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync();
+
+            try
+            {
+                var refNumber = string.IsNullOrWhiteSpace(dto.ReferenceNumber)
+                    ? $"RCP-{DateTime.UtcNow:yyyyMMdd-HHmmss}"
+                    : dto.ReferenceNumber.Trim();
+
+                foreach (var line in consolidatedLines)
+                {
+                    var stock = await _context.LocationStocks
+                        .FirstOrDefaultAsync(ls => ls.LocationId == warehouse.Id && ls.ProductId == line.ProductId);
+
+                    if (stock is null)
+                    {
+                        stock = new LocationStock
+                        {
+                            LocationId = warehouse.Id,
+                            ProductId = line.ProductId,
+                            QuantityOnHand = 0,
+                            QuantityReserved = 0
+                        };
+                        _context.LocationStocks.Add(stock);
+                    }
+
+                    stock.QuantityOnHand += line.TotalQuantity;
+
+                    var movement = new StockMovement
+                    {
+                        CreatedAt = DateTime.UtcNow,
+                        Type = MovementType.SupplierReceipt,
+                        ProductId = line.ProductId,
+                        SourceLocationId = null,
+                        DestinationLocationId = warehouse.Id,
+                        Quantity = line.TotalQuantity,
+                        ReferenceNumber = refNumber,
+                        Reason = dto.Notes?.Trim(),
+                        UserId = userId
+                    };
+
+                    _context.StockMovements.Add(movement);
+                }
+
+                await _context.SaveChangesAsync();
+                await transaction.CommitAsync();
+
+                return (true, null);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await transaction.RollbackAsync();
+                return (false, "Stock was modified concurrently by another user. Please try again.");
+            }
+            catch (Exception ex)
+            {
+                await transaction.RollbackAsync();
+                return (false, $"Database error while recording supplier receipt: {ex.Message}");
+            }
+        }
+
     }
 }

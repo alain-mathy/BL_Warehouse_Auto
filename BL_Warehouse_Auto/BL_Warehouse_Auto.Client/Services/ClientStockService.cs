@@ -52,5 +52,15 @@ namespace BL_Warehouse_Auto.Client.Services
             var error = await response.Content.ReadAsStringAsync();
             return (false, string.IsNullOrWhiteSpace(error) ? "Failed to record stock movement." : error);
         }
+
+        public async Task<(bool Succeeded, string? ErrorMessage)> RecordSupplierReceiptBatchAsync(SupplierReceiptBatchDto dto, int userId = 0)
+        {
+            var response = await _http.PostAsJsonAsync("api/stocks/supplier-receipts", dto);
+            if (response.IsSuccessStatusCode) return (true, null);
+
+            var error = await response.Content.ReadAsStringAsync();
+            return (false, string.IsNullOrWhiteSpace(error) ? "Failed to record supplier receipt." : error);
+        }
+
     }
 }

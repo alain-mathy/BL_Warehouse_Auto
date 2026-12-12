@@ -59,5 +59,22 @@ namespace BL_Warehouse_Auto.Controllers
 
             return Ok();
         }
+
+        [HttpPost("supplier-receipts")]
+        [Authorize(Roles = $"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")]
+        public async Task<IActionResult> RecordSupplierReceiptBatch([FromBody] SupplierReceiptBatchDto dto)
+        {
+            var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (!int.TryParse(userIdClaim, out var userId))
+            {
+                return Unauthorized();
+            }
+
+            var (succeeded, errorMessage) = await _stockService.RecordSupplierReceiptBatchAsync(dto, userId);
+            if (!succeeded) return BadRequest(errorMessage);
+
+            return Ok();
+        }
+
     }
 }

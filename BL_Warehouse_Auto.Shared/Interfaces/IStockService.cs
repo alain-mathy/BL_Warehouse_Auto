@@ -11,5 +11,7 @@ namespace BL_Warehouse_Auto.Shared.Interfaces
         Task<List<LocationStockDto>> GetStockLevelsAsync(int? locationId = null, bool lowStockOnly = false);
         Task<List<StockMovementDto>> GetMovementsAsync(int? locationId = null, int? productId = null, MovementType? type = null);
         Task<(bool Succeeded, string? ErrorMessage)> RecordMovementAsync(RecordStockMovementDto dto, int userId);
+        Task<(bool Succeeded, string? ErrorMessage)> RecordSupplierReceiptBatchAsync(SupplierReceiptBatchDto dto, int userId);
+
     }
 }
