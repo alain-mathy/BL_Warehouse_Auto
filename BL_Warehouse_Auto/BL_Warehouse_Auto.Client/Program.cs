@@ -23,5 +23,6 @@ builder.Services.AddScoped<ILocationService, ClientLocationService>();
 builder.Services.AddScoped<IProductService, ClientProductService>();
 builder.Services.AddScoped<IStockService, ClientStockService>();
 builder.Services.AddScoped<ITransferService, ClientTransferService>();
+builder.Services.AddScoped<IDashboardService, ClientDashboardService>();
 
 await builder.Build().RunAsync();

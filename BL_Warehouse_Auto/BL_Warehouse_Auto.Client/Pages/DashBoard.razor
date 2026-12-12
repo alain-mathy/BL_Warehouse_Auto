@@ -1,0 +1,231 @@
+﻿@page "/"
+@attribute [Authorize]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Dashboard - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Logistics & Inventory Dashboard</h3>
+        <small class="text-muted">Real-time warehouse & retail stores overview</small>
+    </div>
+    <div class="d-flex gap-2">
+        <AuthorizeView Roles="@($"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")">
+            <Authorized>
+                <a href="/receipts" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-box-arrow-in-down me-1"></i> New Receipt
+                </a>
+            </Authorized>
+        </AuthorizeView>
+        <a href="/transfers" class="btn btn-primary btn-sm">
+            <i class="bi bi-truck me-1"></i> Transfer Orders
+        </a>
+    </div>
+</div>
+
+@if (_isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+        <p class="text-muted mt-2">Loading dashboard metrics...</p>
+    </div>
+}
+else
+{
+    <!-- 4 KPI Summary Cards -->
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3">
+            <div class="card shadow-sm border-0 border-start border-primary border-4 h-100">
+                <div class="card-body">
+                    <div class="text-muted small text-uppercase fw-bold">Inventory Valuation</div>
+                    <div class="fs-4 fw-bold text-dark mt-1">@_summary.TotalStockValuation.ToString("C2")</div>
+                    <div class="small text-muted mt-1">@_summary.TotalUnitsOnHand.ToString("N0") units on hand</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card shadow-sm border-0 border-start border-warning border-4 h-100">
+                <div class="card-body">
+                    <div class="text-muted small text-uppercase fw-bold">Pending Transfers</div>
+                    <div class="fs-4 fw-bold text-dark mt-1">@(_summary.RequestedTransfersCount + _summary.InTransitTransfersCount)</div>
+                    <div class="small text-muted mt-1">
+                        <span class="text-warning fw-semibold">@_summary.RequestedTransfersCount requested</span> &bull;
+                        <span class="text-primary fw-semibold">@_summary.InTransitTransfersCount in transit</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card shadow-sm border-0 border-start border-danger border-4 h-100">
+                <div class="card-body">
+                    <div class="text-muted small text-uppercase fw-bold">Low Stock Alerts</div>
+                    <div class="fs-4 fw-bold @(_summary.LowStockItemsCount > 0 ? "text-danger" : "text-success") mt-1">
+                        @_summary.LowStockItemsCount
+                    </div>
+                    <div class="small text-muted mt-1">Items at or below reorder point</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-sm-6 col-xl-3">
+            <div class="card shadow-sm border-0 border-start border-success border-4 h-100">
+                <div class="card-body">
+                    <div class="text-muted small text-uppercase fw-bold">Active Network</div>
+                    <div class="fs-4 fw-bold text-dark mt-1">@_summary.TotalActiveLocations Sites</div>
+                    <div class="small text-muted mt-1">@_summary.TotalActiveProducts active catalog SKUs</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <!-- Low Stock Alerts Table -->
+        <div class="col-lg-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                    <span class="fw-bold text-danger"><i class="bi bi-exclamation-triangle me-2"></i>Low Stock Alerts</span>
+                    <a href="/stocks" class="btn btn-sm btn-link text-decoration-none">View All Stock &rarr;</a>
+                </div>
+                <div class="card-body p-0">
+                    @if (!_summary.LowStockAlerts.Any())
+                    {
+                        <div class="p-4 text-center text-success small">
+                            <i class="bi bi-check-circle fs-4 d-block mb-1"></i>
+                            All stock levels are above their reorder thresholds.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0 small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Site</th>
+                                        <th>Product</th>
+                                        <th class="text-end">Avail.</th>
+                                        <th class="text-end">Min.</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in _summary.LowStockAlerts)
+                                    {
+                                        <tr>
+                                            <td><span class="badge bg-light text-dark border">@item.LocationCode</span></td>
+                                            <td>
+                                                <div class="fw-semibold">@item.ProductName</div>
+                                                <small class="text-muted font-monospace">@item.Sku</small>
+                                            </td>
+                                            <td class="text-end fw-bold text-danger">@item.AvailableQuantity</td>
+                                            <td class="text-end text-muted">@item.ReorderPoint</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <!-- Active Transfer Orders Table -->
+        <div class="col-lg-6">
+            <div class="card shadow-sm border-0 h-100">
+                <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+                    <span class="fw-bold text-primary"><i class="bi bi-truck me-2"></i>Active Transfer Orders</span>
+                    <a href="/transfers" class="btn btn-sm btn-link text-decoration-none">Manage Transfers &rarr;</a>
+                </div>
+                <div class="card-body p-0">
+                    @if (!_summary.ActiveTransfers.Any())
+                    {
+                        <div class="p-4 text-center text-muted small">
+                            No pending or in-transit transfer orders right now.
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0 small">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Order #</th>
+                                        <th>Destination</th>
+                                        <th class="text-center">Units</th>
+                                        <th class="text-end">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var trf in _summary.ActiveTransfers)
+                                    {
+                                        <tr>
+                                            <td class="font-monospace fw-bold">@trf.OrderNumber</td>
+                                            <td>@trf.DestinationLocationDisplay</td>
+                                            <td class="text-center">@trf.TotalUnitsRequested</td>
+                                            <td class="text-end">
+                                                <span class="badge @(trf.Status == TransferStatus.Requested ? "bg-warning text-dark" : "bg-primary")">
+                                                    @trf.Status
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent Stock Movements -->
+    <div class="card shadow-sm border-0">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center py-3">
+            <span class="fw-bold"><i class="bi bi-journal-text me-2"></i>Recent Stock Movements</span>
+            <a href="/movements" class="btn btn-sm btn-link text-decoration-none">Full Audit Ledger &rarr;</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>Date</th>
+                        <th>Type</th>
+                        <th>Product</th>
+                        <th>From → To</th>
+                        <th>Qty</th>
+                        <th>Reference</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in _summary.RecentMovements)
+                    {
+                        <tr>
+                            <td>@m.CreatedAt.ToLocalTime().ToString("g")</td>
+                            <td>@m.Type</td>
+                            <td>@m.ProductSku</td>
+                            <td>@m.ProductName@(m.SourceLocationDisplay ?? "Supplier") → @(m.DestinationLocationDisplay ?? "Customer")@(m.IsInbound ? ("+{m.Quantity}") : (m.IsOutbound ? "-{m.Quantity}" : m.Quantity.ToString()))</td>
+                            <td>@m.Quantity</td>
+                            <td>@m.ReferenceNumber</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@code {
+    private DashboardSummaryDto _summary = new();
+    private bool _isLoading = true;
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _summary = await ClientDashboardService.GetDashboardSummaryAsync();
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+}

@@ -54,6 +54,7 @@ builder.Services.AddScoped<ILocationService, ServerLocationService>();
 builder.Services.AddScoped<IProductService, ServerProductService>();
 builder.Services.AddScoped<IStockService, ServerStockService>();
 builder.Services.AddScoped<ITransferService, ServerTransferService>();
+builder.Services.AddScoped<IDashboardService, ServerDashboardService>();
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();

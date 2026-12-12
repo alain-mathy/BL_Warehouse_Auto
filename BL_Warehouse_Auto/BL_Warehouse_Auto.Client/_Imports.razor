@@ -11,6 +11,7 @@
 @using BL_Warehouse_Auto.Shared.DTOs.Product
 @using BL_Warehouse_Auto.Shared.DTOs.Stock
 @using BL_Warehouse_Auto.Shared.DTOs.Transfers
+@using BL_Warehouse_Auto.Shared.DTOs.Dashboard
 @using BL_Warehouse_Auto.Shared.Enums
 @using BL_Warehouse_Auto.Shared.Interfaces
 @using Microsoft.AspNetCore.Authorization
@@ -28,6 +29,7 @@
 @inject IProductService ClientProductService
 @inject IStockService ClientStockService
 @inject ITransferService ClientTransferService
+@inject IDashboardService ClientDashboardService
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ToastService ToastService
