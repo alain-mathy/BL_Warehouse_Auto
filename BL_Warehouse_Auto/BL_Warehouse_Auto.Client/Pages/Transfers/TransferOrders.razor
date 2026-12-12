@@ -1,0 +1,425 @@
+﻿@page "/transfers"
+
+@attribute [Authorize]
+@rendermode @(new InteractiveAutoRenderMode(prerender: false))
+
+<PageTitle>Transfer Orders - BL Warehouse</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h3 class="mb-0 fw-bold">Transfer Orders (Replenishment)</h3>
+        <small class="text-muted">Manage store replenishment requests, warehouse dispatches, and PDF slips</small>
+    </div>
+    <button type="button" class="btn btn-primary" @onclick="OpenCreateModalAsync">
+        <i class="bi bi-plus-circle me-1"></i> New Transfer Request
+    </button>
+</div>
+
+<div class="btn-group mb-4" role="group">
+    <button type="button" class="btn @(_statusFilter is null ? "btn-dark" : "btn-outline-dark")" @onclick="() => FilterByStatusAsync(null)">All</button>
+    <button type="button" class="btn @(_statusFilter == TransferStatus.Requested ? "btn-warning" : "btn-outline-warning text-dark")" @onclick="() => FilterByStatusAsync(TransferStatus.Requested)">Requested</button>
+    <button type="button" class="btn @(_statusFilter == TransferStatus.InTransit ? "btn-primary" : "btn-outline-primary")" @onclick="() => FilterByStatusAsync(TransferStatus.InTransit)">In Transit</button>
+    <button type="button" class="btn @(_statusFilter == TransferStatus.Received ? "btn-success" : "btn-outline-success")" @onclick="() => FilterByStatusAsync(TransferStatus.Received)">Received</button>
+</div>
+
+@if (_isLoading)
+{
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status"></div>
+    </div>
+}
+else if (!_orders.Any())
+{
+    <div class="alert alert-info">No transfer orders found.</div>
+}
+else
+{
+    <div class="card shadow-sm border-0">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Order #</th>
+                        <th>Route (Source &rarr; Store)</th>
+                        <th>Status</th>
+                        <th class="text-center">Items</th>
+                        <th>Created</th>
+                        <th class="text-end">Workflow Actions & PDF</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var order in _orders)
+                    {
+                        <tr>
+                            <td class="font-monospace fw-bold text-primary">@order.OrderNumber</td>
+                            <td>
+                                <div class="small text-muted">From: <strong class="text-dark">@order.SourceLocationDisplay</strong></div>
+                                <div class="small text-muted">To: <strong class="text-dark">@order.DestinationLocationDisplay</strong></div>
+                            </td>
+                            <td>
+                                <span class="badge @GetStatusBadgeClass(order.Status)">@order.Status</span>
+                            </td>
+                            <td class="text-center">
+                                <span class="badge bg-light text-dark border">@order.TotalLines SKU(s) / @order.TotalUnitsRequested units</span>
+                            </td>
+                            <td class="small text-muted">
+                                <div>@order.CreatedAt.ToLocalTime().ToString("g")</div>
+                                <div>by @order.RequestedByUserName</div>
+                            </td>
+                            <td class="text-end">
+                                <button type="button" class="btn btn-outline-secondary btn-sm me-1" @onclick="() => _viewingOrder = order" title="View Lines">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+
+                                <a href="@($"api/transfers/{order.Id}/pdf")" target="_blank" class="btn btn-outline-dark btn-sm me-1" title="Download PDF Dispatch Slip">
+                                    <i class="bi bi-file-earmark-pdf"></i> PDF
+                                </a>
+
+                                @if (order.Status == TransferStatus.Requested)
+                                {
+                                    <AuthorizeView Roles="@($"{nameof(RoleType.Admin)},{nameof(RoleType.WarehouseManager)}")">
+                                        <Authorized>
+                                            <button type="button" class="btn btn-primary btn-sm me-1" @onclick="() => ShipOrderAsync(order.Id)">
+                                                <i class="bi bi-truck me-1"></i> Ship
+                                            </button>
+                                        </Authorized>
+                                    </AuthorizeView>
+
+                                    <button type="button" class="btn btn-outline-danger btn-sm" @onclick="() => CancelOrderAsync(order.Id)">
+                                        Cancel
+                                    </button>
+                                }
+                                else if (order.Status == TransferStatus.InTransit)
+                                {
+                                    <button type="button" class="btn btn-success btn-sm" @onclick="() => ReceiveOrderAsync(order.Id)">
+                                        <i class="bi bi-box-seam me-1"></i> Confirm Receipt
+                                    </button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@if (_createModel is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title">New Store Replenishment Request</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _createModel = null"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Source Warehouse</label>
+                            <select class="form-select" @bind="_createModel.SourceLocationId" @bind:after="LoadWarehouseStockForModalAsync">
+                                @foreach (var wh in _warehouses)
+                                {
+                                    <option value="@wh.Id">[@wh.Code] @wh.Name</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Destination Store</label>
+                            <select class="form-select" @bind="_createModel.DestinationLocationId">
+                                <option value="0">-- Select Destination Store --</option>
+                                @foreach (var st in _stores)
+                                {
+                                    <option value="@st.Id">[@st.Code] @st.Name</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-primary">Scan Barcode or Select Available Warehouse Stock</label>
+                        <BarcodeScannerSimulator OnBarcodeScanned="HandleBarcodeScannedForTransfer" />
+                    </div>
+
+                    <div class="input-group mb-3">
+                        <select class="form-select" @bind="_selectedWarehouseProductId">
+                            <option value="0">-- Select product available in warehouse --</option>
+                            @foreach (var item in _availableWarehouseStocks.Where(s => s.AvailableQuantity > 0))
+                            {
+                                <option value="@item.ProductId">[@item.Sku] @item.ProductName (Available: @item.AvailableQuantity)</option>
+                            }
+                        </select>
+                        <button type="button" class="btn btn-outline-primary" @onclick="AddSelectedProductLine">
+                            <i class="bi bi-plus-lg me-1"></i> Add
+                        </button>
+                    </div>
+
+                    @if (_createModel.Lines.Any())
+                    {
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>SKU</th>
+                                    <th>Product</th>
+                                    <th class="text-center">Available</th>
+                                    <th style="width: 110px;" class="text-center">Qty Req.</th>
+                                    <th style="width: 45px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var line in _createModel.Lines)
+                                {
+                                    <tr>
+                                        <td class="font-monospace fw-bold">@line.Sku</td>
+                                        <td>@line.ProductName</td>
+                                        <td class="text-center"><span class="badge bg-secondary">@line.AvailableAtWarehouse</span></td>
+                                        <td>
+                                            <input type="number" class="form-control form-control-sm text-center fw-bold"
+                                                   min="1" max="@line.AvailableAtWarehouse" @bind="line.RequestedQuantity" />
+                                        </td>
+                                        <td class="text-center">
+                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-1" @onclick="() => _createModel.Lines.Remove(line)">
+                                                <i class="bi bi-x"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" @onclick="() => _createModel = null">Cancel</button>
+                    <button type="button" class="btn btn-primary" disabled="@_isSubmitting" @onclick="SubmitTransferOrderAsync">
+                        @(_isSubmitting ? "Creating..." : "Submit & Reserve Stock")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (_viewingOrder is not null)
+{
+    <div class="modal fade show d-block" tabindex="-1" style="background-color: rgba(0,0,0,0.5);">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header bg-dark text-white">
+                    <h5 class="modal-title">Transfer Details - @_viewingOrder.OrderNumber</h5>
+                    <button type="button" class="btn-close btn-close-white" @onclick="() => _viewingOrder = null"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2">
+                        <strong>From:</strong> @_viewingOrder.SourceLocationDisplay &rarr;
+                        <strong>To:</strong> @_viewingOrder.DestinationLocationDisplay
+                    </p>
+                    <table class="table table-sm table-bordered">
+                        <thead class="table-light">
+                            <tr>
+                                <th>SKU</th>
+                                <th>Product</th>
+                                <th class="text-end">Requested</th>
+                                <th class="text-end">Shipped</th>
+                                <th class="text-end">Received</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var line in _viewingOrder.Lines)
+                            {
+                                <tr>
+                                    <td class="font-monospace fw-bold">@line.Sku</td>
+                                    <td>@line.ProductName</td>
+                                    <td class="text-end">@line.RequestedQuantity</td>
+                                    <td class="text-end">@line.ShippedQuantity</td>
+                                    <td class="text-end">@line.ReceivedQuantity</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="modal-footer">
+                    <a href="@($"api/transfers/{_viewingOrder.Id}/pdf")" target="_blank" class="btn btn-outline-dark">
+                        <i class="bi bi-file-earmark-pdf me-1"></i> Print PDF Slip
+                    </a>
+                    <button type="button" class="btn btn-secondary" @onclick="() => _viewingOrder = null">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private List<TransferOrderListDto> _orders = new();
+    private List<LocationDto> _warehouses = new();
+    private List<LocationDto> _stores = new();
+    private List<LocationStockDto> _availableWarehouseStocks = new();
+
+    private CreateTransferOrderDto? _createModel;
+    private TransferOrderListDto? _viewingOrder;
+    private TransferStatus? _statusFilter;
+    private int _selectedWarehouseProductId;
+    private bool _isLoading = true;
+    private bool _isSubmitting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var allLocations = await ClientLocationService.GetAllLocationsAsync();
+        _warehouses = allLocations.Where(l => l.IsActive && l.Type == LocationType.Warehouse).ToList();
+        _stores = allLocations.Where(l => l.IsActive && l.Type == LocationType.Store).ToList();
+
+        await LoadTransfersAsync();
+    }
+
+    private async Task FilterByStatusAsync(TransferStatus? status)
+    {
+        _statusFilter = status;
+        await LoadTransfersAsync();
+    }
+
+    private async Task LoadTransfersAsync()
+    {
+        _isLoading = true;
+        try
+        {
+            _orders = await ClientTransferService.GetAllTransfersAsync(_statusFilter);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task OpenCreateModalAsync()
+    {
+        var defaultWh = _warehouses.FirstOrDefault();
+        _createModel = new CreateTransferOrderDto
+        {
+            SourceLocationId = defaultWh?.Id ?? 0,
+            DestinationLocationId = _stores.FirstOrDefault()?.Id ?? 0
+        };
+        await LoadWarehouseStockForModalAsync();
+    }
+
+    private async Task LoadWarehouseStockForModalAsync()
+    {
+        if (_createModel is null || _createModel.SourceLocationId <= 0) return;
+        _availableWarehouseStocks = await ClientStockService.GetStockLevelsAsync(_createModel.SourceLocationId, false);
+    }
+
+    private void HandleBarcodeScannedForTransfer(string scannedEan)
+    {
+        var stockItem = _availableWarehouseStocks.FirstOrDefault(s => s.Ean == scannedEan);
+        if (stockItem is null || stockItem.AvailableQuantity <= 0)
+        {
+            ToastService.ShowWarning($"Product with EAN '{scannedEan}' has no available stock in this warehouse.");
+            return;
+        }
+        AddStockItemToTransfer(stockItem);
+    }
+    private void AddSelectedProductLine()
+    {
+        if (_selectedWarehouseProductId <= 0) return;
+        var stockItem = _availableWarehouseStocks.FirstOrDefault(s => s.ProductId == _selectedWarehouseProductId);
+        if (stockItem is not null)
+        {
+            AddStockItemToTransfer(stockItem);
+            _selectedWarehouseProductId = 0;
+        }
+    }
+    private void AddStockItemToTransfer(LocationStockDto stockItem)
+    {
+        if (_createModel is null) return;
+        var existing = _createModel.Lines.FirstOrDefault(l => l.ProductId == stockItem.ProductId);
+        if (existing is not null)
+        {
+            if (existing.RequestedQuantity + 1 > stockItem.AvailableQuantity)
+            {
+                ToastService.ShowWarning($"Maximum available stock reached ({stockItem.AvailableQuantity}).");
+                return;
+            }
+            existing.RequestedQuantity += 1;
+        }
+        else
+        {
+            _createModel.Lines.Add(new CreateTransferLineDto
+            {
+                ProductId = stockItem.ProductId,
+                Sku = stockItem.Sku,
+                Ean = stockItem.Ean,
+                ProductName = stockItem.ProductName,
+                AvailableAtWarehouse = stockItem.AvailableQuantity,
+                RequestedQuantity = 1
+            });
+        }
+    }
+    private async Task SubmitTransferOrderAsync()
+    {
+        if (_createModel is null) return;
+        _isSubmitting = true;
+        try
+        {
+            var (succeeded, error) = await ClientTransferService.CreateTransferAsync(_createModel, 0);
+            if (succeeded)
+            {
+                ToastService.ShowSuccess("Transfer order created and stock reserved at warehouse!");
+                _createModel = null;
+                await LoadTransfersAsync();
+            }
+            else
+            {
+                ToastService.ShowError(error ?? "Failed to create transfer order.");
+            }
+        }
+        finally
+        {
+            _isSubmitting = false;
+        }
+    }
+    private async Task ShipOrderAsync(int orderId)
+    {
+        var (succeeded, error) = await ClientTransferService.ShipTransferAsync(orderId, 0);
+        if (succeeded)
+        {
+            ToastService.ShowSuccess("Transfer order shipped! Stock deducted from warehouse.");
+            await LoadTransfersAsync();
+        }
+        else
+        {
+            ToastService.ShowError(error ?? "Failed to ship order.");
+        }
+    }
+    private async Task ReceiveOrderAsync(int orderId)
+    {
+        var (succeeded, error) = await ClientTransferService.ReceiveTransferAsync(orderId, 0);
+        if (succeeded)
+        {
+            ToastService.ShowSuccess("Transfer received! Stock added to destination store.");
+            await LoadTransfersAsync();
+        }
+        else
+        {
+            ToastService.ShowError(error ?? "Failed to receive order.");
+        }
+    }
+    private async Task CancelOrderAsync(int orderId)
+    {
+        var (succeeded, error) = await ClientTransferService.CancelTransferAsync(orderId);
+        if (succeeded)
+        {
+            ToastService.ShowInfo("Transfer order cancelled and warehouse reservation released.");
+            await LoadTransfersAsync();
+        }
+        else
+        {
+            ToastService.ShowError(error ?? "Failed to cancel order.");
+        }
+    }
+    private static string GetStatusBadgeClass(TransferStatus status) => status switch
+    {
+        TransferStatus.Requested => "bg-warning text-dark",
+        TransferStatus.InTransit => "bg-primary",
+        TransferStatus.Received => "bg-success",
+        TransferStatus.Cancelled => "bg-secondary",
+        _ => "bg-dark"
+    };
+}
